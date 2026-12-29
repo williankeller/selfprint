@@ -5,7 +5,7 @@
 <h3 align="center">Make any AI answer the way you would.</h3>
 
 <p align="center">
-  <a href="https://selfprint.org"><strong>selfprint.org</strong></a>
+  <a href="https://williankeller.github.io/selfprint/"><strong>Website</strong></a>
 </p>
 
 <p align="center">
@@ -76,7 +76,8 @@ Everything stays on your device, encrypted at rest, unless you export it or send
 it to an AI provider you configured. By default the app opens with no passphrase
 (the encryption key is kept on your device); you can add a passphrase to lock it,
 and it is never stored and cannot be recovered. See [SECURITY.md](SECURITY.md)
-and the in-app privacy page for the full model.
+and the
+[privacy page](https://williankeller.github.io/selfprint/privacy.html) for the full model.
 
 ## Quick start
 
@@ -94,9 +95,12 @@ npm run build      # typecheck, then build the SPA into dist/
 npm run preview    # serve the built app locally
 ```
 
-Other scripts: `npm run typecheck`, `npm run deploy` (ships to try.selfprint.org).
-The public marketing site (selfprint.org) is a separate repo,
-[getselfprint/website](https://github.com/getselfprint/website).
+`dist/` is plain static files. To host it, serve it at the root of a domain, send
+unknown paths to `index.html`, and set the Content-Security-Policy documented at
+the top of [`index.html`](index.html).
+
+The [website](https://williankeller.github.io/selfprint/) lives on the
+[`gh-pages`](https://github.com/williankeller/selfprint/tree/gh-pages) branch.
 
 > This repo pins Rollup to its pure-WASM build (`@rollup/wasm-node`) so it builds
 > on machines whose policy blocks native `.node` addons. Remove that `overrides`
@@ -135,7 +139,7 @@ claims.
 ## Status
 
 The full six-layer loop, trust tooling (Test, Mirror), and the three export
-formats are built and live at [try.selfprint.org](https://try.selfprint.org).
+formats are built. There is no hosted copy; run it locally or host it yourself.
 See [CHANGELOG.md](CHANGELOG.md) for details.
 
 ## Contributing

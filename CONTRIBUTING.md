@@ -9,7 +9,7 @@ honest. By participating you agree to the [Code of Conduct](CODE_OF_CONDUCT.md).
 Prerequisites: **Node 20+** and **npm**.
 
 ```bash
-git clone https://github.com/getselfprint/selfprint
+git clone https://github.com/williankeller/selfprint
 cd selfprint
 npm install
 npm run dev          # app at http://localhost:5173/
@@ -21,7 +21,6 @@ npm run dev          # app at http://localhost:5173/
 | `npm run typecheck` | `tsc` in `--noEmit` mode |
 | `npm run build` | typecheck, then build the SPA into `dist/` |
 | `npm run preview` | preview the built app |
-| `npm run deploy` | build + ship to try.selfprint.org |
 
 > **Native-binary note.** The repo pins Rollup to `@rollup/wasm-node` via a
 > `package.json` `overrides` entry so it builds on machines whose security

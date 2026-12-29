@@ -30,8 +30,8 @@ function DemoBanner() {
 
 /**
  * App footer, mirroring the public landing page: local-first assurance, the
- * open-source link, and the privacy/terms pages (which live at the site root,
- * outside the app base, so they use plain anchors).
+ * open-source link, and the privacy/terms pages (which live on the public site,
+ * so they use plain anchors).
  */
 function AppFooter() {
   const link =
@@ -57,7 +57,7 @@ function AppFooter() {
       </span>
       <span aria-hidden="true">·</span>
       <a
-        href="https://github.com/getselfprint/selfprint"
+        href="https://github.com/williankeller/selfprint"
         target="_blank"
         rel="noopener noreferrer"
         className={link}
@@ -65,11 +65,21 @@ function AppFooter() {
         Open source
       </a>
       <span aria-hidden="true">·</span>
-      <a href="/privacy" className={link}>
+      <a
+        href="https://williankeller.github.io/selfprint/privacy.html"
+        target="_blank"
+        rel="noopener noreferrer"
+        className={link}
+      >
         Privacy
       </a>
       <span aria-hidden="true">·</span>
-      <a href="/terms" className={link}>
+      <a
+        href="https://williankeller.github.io/selfprint/terms.html"
+        target="_blank"
+        rel="noopener noreferrer"
+        className={link}
+      >
         Terms
       </a>
     </footer>

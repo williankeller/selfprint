@@ -11,8 +11,8 @@ import { MirrorScreen } from "./mirror/MirrorScreen";
 import { ChooseModelScreen } from "./model/ChooseModelScreen";
 
 /**
- * The client-side app, served at the root of its own host (try.selfprint.org).
- * The public marketing/legal site is a separate repo at selfprint.org. Routes
+ * The client-side app, served at the root of its own host.
+ * The public marketing/legal site is on the gh-pages branch. Routes
  * are root-relative (the router basename is empty - see main.tsx).
  */
 export function App() {

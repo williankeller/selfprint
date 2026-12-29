@@ -34,11 +34,13 @@ The project is pre-1.0; everything below has been built but not yet tagged.
 
 ### Changed
 
-- **Split into two repos.** The marketing site moved to its own repo
-  (`getselfprint/website`, serving `selfprint.org`); this repo is now the app
-  only - a **root-based** SPA with no `/studio` base, served at
-  `try.selfprint.org`. `npm run dev` runs it straight at `/`, so it clones and
-  self-hosts cleanly. Removed the combined-build scripts (`build-site`, `serve`,
+- **Moved to a personal repo.** The project now lives at
+  `williankeller/selfprint`, with the marketing site on the `gh-pages` branch
+  (GitHub Pages). There is no hosted copy of the app; run or host it yourself.
+  Removed the `deploy` script.
+- **Split into two repos.** The marketing site moved to its own repo;
+  this repo is now the app only - a **root-based** SPA with no `/studio` base.
+  `npm run dev` runs it straight at `/`, so it clones and self-hosts cleanly. Removed the combined-build scripts (`build-site`, `serve`,
   `clean`) and the `/site` folder.
 - **One linear flow, one navigation.** Replaced the first-run stepper and the
   grouped menu with a single top menu (Map · Interview · Profile · Settings) and

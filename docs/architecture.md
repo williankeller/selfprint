@@ -18,7 +18,7 @@ Local-first, installable PWA. No backend, no account, no telemetry (spec §10, �
 
 | Path | Role |
 |------|------|
-| `src/app` | Routes and screens. Root-based SPA, served at `try.selfprint.org`, `noindex` (§17). |
+| `src/app` | Routes and screens. Root-based SPA, `noindex` (§17). |
 | `src/engine` | Layer definitions, coverage, session flow, confidence state machine. Deterministic, no AI (§5). |
 | `src/llm` | Provider interface + adapters. `createProvider()` is the single factory. |
 | `src/store` | Encrypted IndexedDB layer (`crypto`, `db`, `vault`, `backup`). |
@@ -31,8 +31,8 @@ Local-first, installable PWA. No backend, no account, no telemetry (spec §10, �
 ## Flow
 
 The app is a root-based SPA (no base path - `/`, `/model`, `/facts`, …). The
-public marketing/legal site is a separate repo at `selfprint.org`; "Try it live"
-there links to the app at `try.selfprint.org`.
+public marketing/legal site is static HTML on the `gh-pages` branch, served by
+GitHub Pages. There is no hosted copy of the app.
 
 One linear flow under a single top menu (Map · Interview · Profile · Settings),
 no stepper:
@@ -59,7 +59,7 @@ and the model-download hosts for the in-browser option.
 ## Not built yet
 
 The whole six-layer loop, the trust tooling (Test, Mirror, confidence
-lifecycle), and the three export formats are built and deployed. Open ideas
+lifecycle), and the three export formats are built. Open ideas
 (spec §13): a "who said it" game inside Mirror, importing
 your own writing as Voice evidence, and a desktop wrapper that stores plain files
 instead of IndexedDB.

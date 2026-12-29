@@ -7,7 +7,8 @@ the user's device. We take security reports seriously.
 
 **Please do not open a public issue for security problems.**
 
-Email **security@selfprint.org** with:
+Use GitHub's [private vulnerability report form](https://github.com/williankeller/selfprint/security/advisories/new)
+and include:
 
 - a description of the issue and its impact,
 - steps to reproduce (or a proof of concept),

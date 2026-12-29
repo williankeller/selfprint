@@ -5,13 +5,13 @@
   "type": "module",
   "description": "Selfprint - a local-first app that interviews you, turns your answers into an editable personality model, and exports a persona file any AI can use.",
   "license": "MIT",
-  "homepage": "https://try.selfprint.org",
+  "homepage": "https://williankeller.github.io/selfprint/",
   "repository": {
     "type": "git",
-    "url": "https://github.com/getselfprint/selfprint.git"
+    "url": "https://github.com/williankeller/selfprint.git"
   },
   "bugs": {
-    "url": "https://github.com/getselfprint/selfprint/issues"
+    "url": "https://github.com/williankeller/selfprint/issues"
   },
   "author": "Selfprint contributors",
   "keywords": [
@@ -31,8 +31,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc -b --noEmit",
-    "deploy": "bash .infra/deploy.sh"
+    "typecheck": "tsc -b --noEmit"
   },
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.1.0",

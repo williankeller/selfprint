@@ -4,9 +4,9 @@ import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 
 // Selfprint is a local-first, installable PWA. No backend, no analytics. The app
-// is served at the root of its own host (try.selfprint.org locally and in prod),
-// so there is no base path - `npm run dev` runs it straight at "/". The public
-// marketing site is a separate repo (selfprint.org).
+// is served at the root of its own host (locally and in prod), so
+// there is no base path - `npm run dev` runs it straight at "/". The public
+// marketing site is on the gh-pages branch.
 export default defineConfig({
   base: "/",
   plugins: [

@@ -1,0 +1,20 @@
+# Selfprint
+
+> Selfprint interviews you, turns your answers into an editable personality
+> model, and exports a persona file any AI can use. Local-first (no account, no
+> server, encrypted on-device), works offline, open source.
+
+## Key facts
+- Price: free. License: open source (MIT).
+- Where data is stored: on your device, encrypted at rest, with an optional
+  passphrase only you hold. There is no project server.
+- The interview needs a model. It can be a no-key model that runs in your
+  browser (WebGPU), or your own API key for a hosted provider.
+- Supported models: any Anthropic model (direct), any OpenAI-compatible service
+  (OpenAI, OpenRouter, or your own endpoint), and an in-browser model via WebGPU.
+
+## Pages
+- [Source and quick start](https://github.com/williankeller/selfprint): run the app yourself; there is no hosted copy.
+- [Home](https://williankeller.github.io/selfprint/): what it is and how it works.
+- [Privacy](https://williankeller.github.io/selfprint/privacy.html): what's collected (nothing) and where data lives.
+- [Terms](https://williankeller.github.io/selfprint/terms.html): self-reflection tool, not therapy; model yourself only.

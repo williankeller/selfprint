@@ -5,6 +5,7 @@ import { computeCoverage } from "@/engine/coverage";
 import { LAYER_BY_ID } from "@/engine/layers";
 import { confirmClaim, editClaim, makeAnswer } from "@/engine/confidence";
 import { type DistillInput, distill, toRecords } from "@/engine/distiller";
+import { showsDistress } from "@/engine/distress";
 import {
   FOLLOWUP_LADDER,
   MAX_FOLLOWUPS,
@@ -43,6 +44,8 @@ interface State {
   answerText: string;
   busy: boolean;
   error: string | null;
+  /** Answers behind a distress pause (spec §3 rule 10); null when not paused. */
+  pausedAnswerIds: string[] | null;
 }
 
 const INITIAL: State = {
@@ -62,6 +65,7 @@ const INITIAL: State = {
   answerText: "",
   busy: false,
   error: null,
+  pausedAnswerIds: null,
 };
 
 /** A phase that represents work in progress worth resuming. */
@@ -296,6 +300,42 @@ export function useInterview() {
     });
   }, [update]);
 
+  /**
+   * Distress (spec §3 rule 10): stop, keep this turn's answers private so they
+   * are never exported or read by a model again, and show the pause panel. The
+   * next question is already lined up behind it, so leaving and coming back
+   * never reopens the painful one.
+   */
+  const pauseForDistress = useCallback(
+    async (answerIds: string[]) => {
+      for (const id of answerIds) {
+        const a = await store.answers.get(id);
+        if (a && !a.private) await store.answers.put({ ...a, private: true });
+      }
+      update({
+        questionsAsked: ref.current.questionsAsked + 1,
+        busy: false,
+        error: null,
+        pausedAnswerIds: answerIds,
+      });
+      nextQuestion();
+    },
+    [store, update, nextQuestion],
+  );
+
+  const resumeAfterPause = useCallback(
+    () => update({ pausedAnswerIds: null }),
+    [update],
+  );
+
+  /** Blank the paused answers (the empty record stops the question returning). */
+  const erasePausedAnswers = useCallback(async () => {
+    for (const id of ref.current.pausedAnswerIds ?? []) {
+      const a = await store.answers.get(id);
+      if (a) await store.answers.put({ ...a, text: "" });
+    }
+  }, [store]);
+
   const finishTurn = useCallback(async () => {
     const s = ref.current;
     if (s.turnAnswers.length > 0) {
@@ -314,6 +354,10 @@ export function useInterview() {
       update({ busy: true, error: null });
       try {
         const out = await distill(provider!, input);
+        if (out.distress) {
+          await pauseForDistress(s.turnAnswerIds);
+          return;
+        }
         const { drafts, contradictions } = toRecords(out);
         for (const d of drafts) await store.claims.put(d);
         for (const c of contradictions) await store.contradictions.put(c);
@@ -332,14 +376,23 @@ export function useInterview() {
     // clears the answer box). The step held put while the model worked.
     update({ questionsAsked: ref.current.questionsAsked + 1, busy: false });
     nextQuestion();
-  }, [provider, store, update, nextQuestion, activeClaimsInLayer]);
+  }, [
+    provider,
+    store,
+    update,
+    nextQuestion,
+    activeClaimsInLayer,
+    pauseForDistress,
+  ]);
 
   const submit = useCallback(
     async (opts?: { keepPrivate?: boolean }) => {
       const s = ref.current;
       const text = s.answerText.trim();
       if (!text || s.busy) return;
-      const keepPrivate = !!opts?.keepPrivate;
+      // Checked on this device, before anything could reach a model.
+      const distress = showsDistress(text);
+      const keepPrivate = distress || !!opts?.keepPrivate;
       const isFollowup = s.followupIndex > 0;
 
       const ans = makeAnswer({
@@ -362,6 +415,12 @@ export function useInterview() {
       const turnAnswerIds = keepPrivate
         ? s.turnAnswerIds
         : [...s.turnAnswerIds, ans.id];
+
+      if (distress) {
+        update({ usedSeeds });
+        await pauseForDistress([...s.turnAnswerIds, ans.id]);
+        return;
+      }
 
       // Follow-up ladder (spec §3): climb one step if the answer is vague.
       if (
@@ -392,7 +451,7 @@ export function useInterview() {
       });
       await finishTurn();
     },
-    [store, update, finishTurn],
+    [store, update, finishTurn, pauseForDistress],
   );
 
   const keepPrivate = useCallback(() => submit({ keepPrivate: true }), [submit]);
@@ -513,6 +572,8 @@ export function useInterview() {
     submit,
     keepPrivate,
     skipQuestion,
+    resumeAfterPause,
+    erasePausedAnswers,
     setAnswerText,
     endSession,
     startNext,

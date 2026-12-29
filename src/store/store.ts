@@ -1,12 +1,40 @@
 import { type Sealed, decryptJSON, encryptJSON } from "./crypto";
+import type {
+  Answer,
+  Claim,
+  Contradiction,
+  MirrorResponse,
+  TestRun,
+} from "@/types/model";
 import {
-  ENTITY_STORES,
   type EntityStore,
   idbDelete,
   idbGet,
   idbGetAll,
   idbPut,
+  idbReplaceStores,
 } from "./db";
+
+/** Everything the vault holds, decrypted (the shape of a backup). */
+export interface StoreSnapshot {
+  answers: Answer[];
+  claims: Claim[];
+  contradictions: Contradiction[];
+  tests: TestRun[];
+  mirror: MirrorResponse[];
+  settings: Record<string, unknown>;
+}
+
+/**
+ * Oldest first. IndexedDB returns records by key, and keys are random ids, so
+ * without this lists and exports come out shuffled. Records without a
+ * `createdAt` keep their relative order.
+ */
+export function byCreatedAt(a: object, b: object): number {
+  const ta = (a as { createdAt?: string }).createdAt ?? "";
+  const tb = (b as { createdAt?: string }).createdAt ?? "";
+  return ta < tb ? -1 : ta > tb ? 1 : 0;
+}
 
 /** CRUD over one encrypted object store, for records that carry an `id`. */
 export interface Repo<T extends { id: string }> {
@@ -36,7 +64,10 @@ class EncryptedRepo<T extends { id: string }> implements Repo<T> {
 
   async all(): Promise<T[]> {
     const sealed = await idbGetAll<Sealed>(this.store);
-    return Promise.all(sealed.map((s) => decryptJSON<T>(this.key, s)));
+    const items = await Promise.all(
+      sealed.map((s) => decryptJSON<T>(this.key, s)),
+    );
+    return items.sort(byCreatedAt);
   }
 
   async put(item: T): Promise<void> {
@@ -66,20 +97,20 @@ class EncryptedSettings implements SettingsStore {
 }
 
 export interface SelfprintStore {
-  answers: Repo<import("@/types/model").Answer>;
-  claims: Repo<import("@/types/model").Claim>;
-  contradictions: Repo<import("@/types/model").Contradiction>;
-  tests: Repo<import("@/types/model").TestRun>;
-  mirror: Repo<import("@/types/model").MirrorResponse>;
+  answers: Repo<Answer>;
+  claims: Repo<Claim>;
+  contradictions: Repo<Contradiction>;
+  tests: Repo<TestRun>;
+  mirror: Repo<MirrorResponse>;
   settings: SettingsStore;
+  /** Replace every record and setting at once, all-or-nothing (restore). */
+  replaceAll(snapshot: StoreSnapshot): Promise<void>;
 }
 
 /** Assemble the encrypted store around an unlocked key. */
 export function buildStore(key: CryptoKey): SelfprintStore {
   const repo = <T extends { id: string }>(s: EntityStore) =>
     new EncryptedRepo<T>(key, s);
-  // Touch ENTITY_STORES so the store set stays the single source of truth.
-  void ENTITY_STORES;
   return {
     answers: repo("answers"),
     claims: repo("claims"),
@@ -87,5 +118,25 @@ export function buildStore(key: CryptoKey): SelfprintStore {
     tests: repo("tests"),
     mirror: repo("mirror"),
     settings: new EncryptedSettings(key),
+    async replaceAll({ settings, ...records }) {
+      // Encrypt everything first: an IndexedDB transaction can't wait on
+      // Web Crypto, and a failure here must leave the existing data alone.
+      const seal = (entries: [string, unknown][]) =>
+        Promise.all(
+          entries.map(
+            async ([k, v]): Promise<[string, unknown]> => [
+              k,
+              await encryptJSON(key, v),
+            ],
+          ),
+        );
+      const contents: Record<string, [string, unknown][]> = {
+        settings: await seal(Object.entries(settings)),
+      };
+      for (const [name, items] of Object.entries(records)) {
+        contents[name] = await seal(items.map((i) => [i.id, i]));
+      }
+      await idbReplaceStores(contents);
+    },
   };
 }

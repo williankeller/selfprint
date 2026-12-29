@@ -7,7 +7,7 @@ import {
   type Sealed,
   toBase64,
 } from "./crypto";
-import type { SelfprintStore } from "./store";
+import type { SelfprintStore, StoreSnapshot } from "./store";
 import { SETTINGS_KEYS } from "./index";
 
 /**
@@ -16,14 +16,8 @@ import { SETTINGS_KEYS } from "./index";
  * via the open store, then re-encrypt the plaintext under a fresh passphrase so
  * the file is portable. Deterministic code, no model involvement.
  */
-interface BackupData {
+interface BackupData extends StoreSnapshot {
   version: 1;
-  answers: unknown[];
-  claims: unknown[];
-  contradictions: unknown[];
-  tests: unknown[];
-  mirror: unknown[];
-  settings: Record<string, unknown>;
 }
 
 interface BackupFile {
@@ -70,16 +64,81 @@ export async function exportBackup(
   return JSON.stringify(file, null, 2);
 }
 
-/** Decrypt a backup file (used by a future import flow / verification). */
+/** A backup that can't be used, with a message fit to show the user. */
+export class BackupError extends Error {}
+
+const RECORD_KEYS = [
+  "answers",
+  "claims",
+  "contradictions",
+  "tests",
+  "mirror",
+] as const;
+
+function isObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/** Decrypt and check a backup file. Throws BackupError; never writes. */
 export async function readBackup(
   fileContents: string,
   passphrase: string,
 ): Promise<BackupData> {
-  const file = JSON.parse(fileContents) as BackupFile;
-  const key = await deriveKey(passphrase, fromBase64(file.salt));
-  const sealed: Sealed = {
-    iv: fromBase64(file.iv),
-    ct: fromBase64(file.ct),
-  };
-  return decryptJSON<BackupData>(key, sealed);
+  let salt: Uint8Array;
+  let sealed: Sealed;
+  try {
+    const file = JSON.parse(fileContents) as BackupFile;
+    if (file.app !== "selfprint") throw new Error("not a Selfprint file");
+    if (file.v !== 1) {
+      throw new BackupError(
+        "This backup was made by a different version of Selfprint and can't be read here.",
+      );
+    }
+    salt = fromBase64(file.salt);
+    sealed = { iv: fromBase64(file.iv), ct: fromBase64(file.ct) };
+  } catch (err) {
+    if (err instanceof BackupError) throw err;
+    throw new BackupError("That file isn't a Selfprint backup.");
+  }
+
+  let data: unknown;
+  try {
+    data = await decryptJSON(await deriveKey(passphrase, salt), sealed);
+  } catch {
+    // AES-GCM can't tell a wrong key from altered bytes.
+    throw new BackupError(
+      "Couldn't open the backup. The passphrase is wrong, or the file is damaged.",
+    );
+  }
+
+  const valid =
+    isObject(data) &&
+    data.version === 1 &&
+    isObject(data.settings) &&
+    RECORD_KEYS.every((k) => {
+      const items = data[k];
+      return (
+        Array.isArray(items) &&
+        items.every((i) => isObject(i) && typeof i.id === "string")
+      );
+    });
+  if (!valid) throw new BackupError("The backup opened, but its contents are damaged.");
+  return data as unknown as BackupData;
+}
+
+/**
+ * Replace everything on this device with a backup's contents. The file is fully
+ * decrypted and checked first, and the write is a single transaction, so a bad
+ * file or passphrase leaves the existing data untouched.
+ */
+export async function restoreBackup(
+  store: SelfprintStore,
+  fileContents: string,
+  passphrase: string,
+): Promise<void> {
+  const { version: _version, ...snapshot } = await readBackup(
+    fileContents,
+    passphrase,
+  );
+  await store.replaceAll(snapshot);
 }

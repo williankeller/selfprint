@@ -264,7 +264,11 @@ function QuestionInterview({
 
       {/* Center: the question / flow */}
       <section className="flex-[2_1_440px] min-w-0 flex flex-col gap-5">
-        <CenterPanel iv={iv} onContinue={onContinue} nextName={nextName} />
+        {state.pausedAnswerIds ? (
+          <DistressPause iv={iv} onLeave={() => navigate("/")} />
+        ) : (
+          <CenterPanel iv={iv} onContinue={onContinue} nextName={nextName} />
+        )}
       </section>
 
       {/* Right: field notes */}
@@ -457,6 +461,73 @@ function Pill({
     >
       {children}
     </button>
+  );
+}
+
+/**
+ * The distress pause (spec §3 rule 10): stop asking, say so plainly, point to
+ * people who can help, and leave every next step to the person.
+ */
+function DistressPause({ iv, onLeave }: { iv: IV; onLeave: () => void }) {
+  const [erased, setErased] = useState(false);
+  const link = "text-ink underline underline-offset-2";
+  return (
+    <div
+      role="status"
+      className="flex flex-col gap-4 p-6 bg-sand-50 border border-sand-300 rounded-panel"
+    >
+      <span className="label-mono">Interview paused</span>
+      <h2 className="m-0 text-2xl">Let's stop here for a moment.</h2>
+      <p className="m-0 leading-[1.6] max-w-[62ch]">
+        What you wrote sounds really hard, and it matters more than this
+        interview. If you're thinking about hurting yourself or not wanting to
+        be alive, please reach out to someone now - a person you trust, or a
+        helpline. You don't have to explain it perfectly.
+      </p>
+      <ul className="m-0 pl-5 flex flex-col gap-1.5 leading-[1.6]">
+        <li>In immediate danger: call your local emergency number.</li>
+        <li>
+          Find a free helpline in your country:{" "}
+          <a
+            href="https://findahelpline.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            className={link}
+          >
+            findahelpline.com
+          </a>
+        </li>
+        <li>
+          In the US: call or text{" "}
+          <a href="tel:988" className={link}>
+            988
+          </a>
+          , any time.
+        </li>
+      </ul>
+      <p className="m-0 text-sm text-muted leading-[1.55] max-w-[62ch]">
+        {erased
+          ? "Erased. Those words are no longer stored here."
+          : "This answer is marked private: no claims come from it and it's left out of your persona and profile files. You can also erase it."}{" "}
+        If this pause got it wrong, just carry on.
+      </p>
+      <div className="flex flex-wrap gap-3">
+        <Pill variant="primary" onClick={onLeave}>
+          Take a break
+        </Pill>
+        <Pill variant="outline" onClick={iv.resumeAfterPause}>
+          Continue the interview
+        </Pill>
+        {!erased && (
+          <Pill
+            variant="outline"
+            onClick={() => void iv.erasePausedAnswers().then(() => setErased(true))}
+          >
+            Erase what I wrote
+          </Pill>
+        )}
+      </div>
+    </div>
   );
 }
 

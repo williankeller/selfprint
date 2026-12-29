@@ -1,8 +1,12 @@
 import type { Claim, LayerId, MirrorResponse, TestRun } from "@/types/model";
 import { makeUserClaim } from "@/engine/confidence";
 import { newId } from "@/engine/session";
-import { type SelfprintStore, SETTINGS_KEYS } from "@/store";
-import { markFactsStepDone, saveFacts } from "@/app/facts/factsData";
+import { buildMemoryStore, type SelfprintStore, SETTINGS_KEYS } from "@/store";
+import {
+  factsToClaims,
+  markFactsStepDone,
+  saveFacts,
+} from "@/app/facts/factsData";
 
 /** Fictional Facts for the up-front demo (a neighbourhood bakery owner). */
 const DEMO_FACTS: Record<string, string> = {
@@ -16,13 +20,6 @@ const DEMO_FACTS: Record<string, string> = {
   routine: "Up at 5 for the ovens, a quiet hour before the shop opens, home by six.",
   tastes: "Sourdough, long walks, dry humour\nCan't stand waste or being rushed",
 };
-
-/**
- * DEV ONLY. Fills every interviewable layer with a coherent demo personality so
- * the finished shape (Profile, Map, Export, Mirror, Test) can be previewed
- * without a full interview. Not shipped to production (gated behind
- * import.meta.env.DEV at the call site). Facts are left untouched.
- */
 
 // A fictional demo persona (a neighborhood bakery owner, former teacher) - not
 // based on any real person. Only here to show the finished shape of a profile.
@@ -69,6 +66,18 @@ const LAYER_CLAIMS: Record<Exclude<LayerId, "facts">, string[]> = {
   ],
 };
 
+const DEMO_MIRROR_SELF: Record<string, number> = {
+  patience: 74,
+  listening: 66,
+  admits: 60,
+  generous: 70,
+  criticism: 58,
+  directness: 72,
+};
+const DEMO_RESPONDENT = "a close colleague";
+const DEMO_MIRROR_ANSWER =
+  "When a task is concrete and they can work it carefully, without being rushed.";
+
 /** Every other claim is promoted to `tested` for visible confidence variety. */
 function claimsFor(layer: Exclude<LayerId, "facts">): Claim[] {
   return LAYER_CLAIMS[layer].map((text, i) => {
@@ -77,17 +86,8 @@ function claimsFor(layer: Exclude<LayerId, "facts">): Claim[] {
   });
 }
 
-export async function seedDemoPersonality(store: SelfprintStore): Promise<void> {
-  // Clear anything we own (keep the user's real Facts), so re-running is clean.
-  const existing = await store.claims.all();
-  for (const c of existing) {
-    if (c.layer !== "facts") await store.claims.delete(c.id);
-  }
-  for (const k of await store.contradictions.all())
-    await store.contradictions.delete(k.id);
-  for (const t of await store.tests.all()) await store.tests.delete(t.id);
-  for (const m of await store.mirror.all()) await store.mirror.delete(m.id);
-
+/** Fill every interviewable layer, the Mirror, and Test with the demo persona. */
+async function seedDemoPersonality(store: SelfprintStore): Promise<void> {
   // Claims across every interviewable layer.
   const byLayer = {} as Record<Exclude<LayerId, "facts">, Claim[]>;
   for (const layer of Object.keys(LAYER_CLAIMS) as Exclude<
@@ -113,17 +113,10 @@ export async function seedDemoPersonality(store: SelfprintStore): Promise<void> 
   });
 
   // Mirror: a self-view plus one revealed response, so the gap chart renders.
-  await store.settings.set(SETTINGS_KEYS.mirrorSelf, {
-    patience: 74,
-    listening: 66,
-    admits: 60,
-    generous: 70,
-    criticism: 58,
-    directness: 72,
-  });
+  await store.settings.set(SETTINGS_KEYS.mirrorSelf, DEMO_MIRROR_SELF);
   await store.mirror.put({
     id: newId(),
-    respondentLabel: "a close colleague",
+    respondentLabel: DEMO_RESPONDENT,
     scales: {
       patience: 38,
       listening: 58,
@@ -135,7 +128,7 @@ export async function seedDemoPersonality(store: SelfprintStore): Promise<void> 
     openAnswers: [
       {
         question: "When are they at their best?",
-        text: "When a task is concrete and they can work it carefully, without being rushed.",
+        text: DEMO_MIRROR_ANSWER,
       },
       {
         question: "What do they get wrong about themselves?",
@@ -146,8 +139,15 @@ export async function seedDemoPersonality(store: SelfprintStore): Promise<void> 
   } satisfies MirrorResponse);
 
   // A few passing tests so the Map shows a match score.
-  const tested = [...byLayer.values, ...byLayer.voice];
-  const testRuns: Omit<TestRun, "id">[] = [
+  for (const t of demoTests(byLayer)) {
+    await store.tests.put({ id: newId(), ...t });
+  }
+}
+
+function demoTests(
+  byLayer: Record<Exclude<LayerId, "facts">, Claim[]>,
+): Omit<TestRun, "id">[] {
+  return [
     {
       scenario:
         "A supplier delivers a rushed, sloppy order right before a busy weekend. What do you do?",
@@ -185,37 +185,63 @@ export async function seedDemoPersonality(store: SelfprintStore): Promise<void> 
       rating: 5,
     },
   ];
-  for (const t of testRuns) await store.tests.put({ id: newId(), ...t });
-  void tested;
 }
 
 /**
- * Enter the up-front demo: a fully filled fictional persona (Facts + every
- * interviewable layer + Mirror + tests) so a new user can see a finished
- * profile before they download a model or paste a key.
+ * The up-front demo: a fully filled fictional persona (Facts, every layer,
+ * Mirror, tests) so a new user can see a finished profile before they download
+ * a model or paste a key. It lives in memory only and never touches the vault;
+ * leaving the demo is just dropping this store.
  */
-export async function seedDemo(store: SelfprintStore): Promise<void> {
+export async function createDemoStore(
+  real: SelfprintStore,
+): Promise<SelfprintStore> {
+  const store = buildMemoryStore(real, [SETTINGS_KEYS.providerConfig]);
   await saveFacts(store, DEMO_FACTS); // writes Facts + facts-layer claims
-  await seedDemoPersonality(store); // interview-layer claims, Mirror, tests
+  await seedDemoPersonality(store);
   await markFactsStepDone(store);
-  await store.settings.set(SETTINGS_KEYS.demoMode, true);
+  return store;
 }
 
-/** Leave the demo and wipe everything it created, back to a clean first run. */
-export async function clearDemo(store: SelfprintStore): Promise<void> {
-  for (const c of await store.claims.all()) await store.claims.delete(c.id);
-  for (const a of await store.answers.all()) await store.answers.delete(a.id);
-  for (const k of await store.contradictions.all())
-    await store.contradictions.delete(k.id);
-  for (const t of await store.tests.all()) await store.tests.delete(t.id);
-  for (const m of await store.mirror.all()) await store.mirror.delete(m.id);
-  for (const key of [
-    SETTINGS_KEYS.facts,
-    SETTINGS_KEYS.factsStepDone,
-    SETTINGS_KEYS.mirrorSelf,
-    SETTINGS_KEYS.interviewDraft,
-    SETTINGS_KEYS.demoMode,
-  ]) {
-    await store.settings.delete(key);
+/**
+ * Earlier versions wrote the demo into the vault itself. Remove those records,
+ * matching on their exact demo content so anything the user made is kept.
+ */
+export async function purgeLegacyDemo(store: SelfprintStore): Promise<void> {
+  const demoTexts = new Set([
+    ...Object.values(LAYER_CLAIMS).flat(),
+    ...factsToClaims(DEMO_FACTS).map((c) => c.text),
+  ]);
+  const removed = new Set<string>();
+  for (const c of await store.claims.all()) {
+    if (c.createdBy === "user" && demoTexts.has(c.text)) {
+      removed.add(c.id);
+      await store.claims.delete(c.id);
+    }
   }
+  for (const k of await store.contradictions.all()) {
+    if (k.claimIds.some((id) => removed.has(id)))
+      await store.contradictions.delete(k.id);
+  }
+  for (const t of await store.tests.all()) {
+    if (t.usedClaimIds.some((id) => removed.has(id)))
+      await store.tests.delete(t.id);
+  }
+  for (const m of await store.mirror.all()) {
+    if (
+      m.respondentLabel === DEMO_RESPONDENT &&
+      m.openAnswers.some((a) => a.text === DEMO_MIRROR_ANSWER)
+    )
+      await store.mirror.delete(m.id);
+  }
+  const same = (a: unknown, b: Record<string, unknown>) =>
+    !!a &&
+    Object.entries(b).every(([k, v]) => (a as Record<string, unknown>)[k] === v);
+  if (same(await store.settings.get(SETTINGS_KEYS.facts), DEMO_FACTS)) {
+    await store.settings.delete(SETTINGS_KEYS.facts);
+    await store.settings.delete(SETTINGS_KEYS.factsStepDone);
+  }
+  if (same(await store.settings.get(SETTINGS_KEYS.mirrorSelf), DEMO_MIRROR_SELF))
+    await store.settings.delete(SETTINGS_KEYS.mirrorSelf);
+  await store.settings.delete(SETTINGS_KEYS.demoMode);
 }

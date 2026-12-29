@@ -4,7 +4,13 @@
  * in memory only while unlocked. This module is the only place that touches
  * persistence - screens go through the VaultContext, never IndexedDB directly.
  */
-export type { Repo, SelfprintStore, SettingsStore } from "./store";
+export type {
+  Repo,
+  SelfprintStore,
+  SettingsStore,
+  StoreSnapshot,
+} from "./store";
+export { buildMemoryStore } from "./memory";
 export {
   clearIfLegacy,
   forgetKey,
@@ -23,7 +29,7 @@ export {
   wipeVault,
   WrongPassphraseError,
 } from "./vault";
-export { exportBackup, readBackup } from "./backup";
+export { BackupError, exportBackup, readBackup, restoreBackup } from "./backup";
 
 /** Settings keys used across the app (keeps string keys in one place). */
 export const SETTINGS_KEYS = {
@@ -38,6 +44,9 @@ export const SETTINGS_KEYS = {
   mirrorSelf: "mirrorSelf",
   /** Autosaved in-progress interview session, so it survives navigation. */
   interviewDraft: "interviewDraft",
-  /** True while the user is browsing the pre-seeded demo persona. */
+  /**
+   * Legacy. Earlier versions wrote the demo persona into the user's vault and
+   * set this flag; it is only read to clean that up (see purgeLegacyDemo).
+   */
   demoMode: "demoMode",
 } as const;

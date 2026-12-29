@@ -1,4 +1,4 @@
-import type { Answer, Claim, LayerId } from "@/types/model";
+import type { Answer, Claim, Contradiction, LayerId } from "@/types/model";
 import { LAYERS } from "@/engine/layers";
 import { PROMPTS } from "@/prompts";
 
@@ -10,13 +10,19 @@ import { PROMPTS } from "@/prompts";
 export interface ExportOptions {
   /** Replace other people's names with a neutral role. On by default. */
   redactNames: boolean;
-  /** Include `inferred` claims. Off by default (export is stated/tested only). */
+  /**
+   * Include claims the model inferred. On by default: the user confirmed each
+   * one, so leaving them out silently would lose part of the profile.
+   */
   includeInferred: boolean;
+  /** Include the Voice layer's writing samples, in the user's exact words. */
+  includeSamples: boolean;
 }
 
 export const DEFAULT_EXPORT_OPTIONS: ExportOptions = {
   redactNames: true,
-  includeInferred: false,
+  includeInferred: true,
+  includeSamples: true,
 };
 
 /** Order of layers as they appear in the persona template. */
@@ -49,21 +55,69 @@ function includeClaim(c: Claim, options: ExportOptions): boolean {
   );
 }
 
-/** Replace each listed name (whole word, case-insensitive) with a role. */
+/**
+ * Replace each listed name (whole word, case-insensitive) with a role. Word
+ * edges are Unicode-aware: `\b` misses names like "Zoë" or "Álvaro".
+ */
 function redact(text: string, names: string[]): string {
   let out = text;
   for (const name of names) {
     const trimmed = name.trim();
     if (!trimmed) continue;
     const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    out = out.replace(new RegExp(`\\b${escaped}\\b`, "gi"), REDACTION);
+    out = out.replace(
+      new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, "giu"),
+      REDACTION,
+    );
   }
   return out;
+}
+
+/**
+ * Contradictions as lines for layer 05. Each quotes both claims, so it is only
+ * included when both are: it must not leak a claim the export left out.
+ */
+function contradictionLines(
+  input: { claims: Claim[]; contradictions: Contradiction[] },
+  options: ExportOptions,
+  names: string[],
+): string[] {
+  const byId = new Map(
+    input.claims.filter((c) => includeClaim(c, options)).map((c) => [c.id, c]),
+  );
+  return input.contradictions.flatMap((k) => {
+    const [a, b] = k.claimIds.map((id) => byId.get(id));
+    if (!a || !b) return [];
+    const note = k.note.trim() ? ` ${k.note.trim()}` : "";
+    return [redact(`Both are true: "${a.text}" and "${b.text}"${note}`, names)];
+  });
+}
+
+/** Answers that are writing samples: the exact text the user would send. */
+function voiceSamples(answers: Answer[], options: ExportOptions): Answer[] {
+  if (!options.includeSamples) return [];
+  return answers.filter(
+    (a) =>
+      a.layer === "voice" &&
+      a.questionType === "voice_sample" &&
+      !a.private &&
+      a.text.trim().length > 0,
+  );
+}
+
+function sampleBlock(a: Answer, names: string[]): string {
+  const quoted = redact(a.text.trim(), names)
+    .split("\n")
+    .map((l) => `> ${l}`.trimEnd())
+    .join("\n");
+  return `Asked: ${a.questionText}\n\n${quoted}`;
 }
 
 export interface PersonaInput {
   name: string;
   claims: Claim[];
+  contradictions: Contradiction[];
+  answers: Answer[];
   /** Names to redact (used only when options.redactNames is true). */
   nameList: string[];
   options?: ExportOptions;
@@ -78,37 +132,64 @@ export function buildPersonaMarkdown(input: PersonaInput): string {
     const lines = input.claims
       .filter((c) => c.layer === layer && includeClaim(c, options))
       .map((c) => `- ${redact(c.text, names)}`);
+    if (layer === "contradictions") {
+      lines.push(
+        ...contradictionLines(input, options, names).map((l) => `- ${l}`),
+      );
+    }
     return lines.length > 0 ? lines.join("\n") : "_Not covered yet._";
   };
 
-  let out = PROMPTS.personaTemplate;
-  out = out.replace("{{name}}", redact(input.name || "this person", names));
-  for (const layer of SECTION_ORDER) {
-    out = out.replace(PLACEHOLDER[layer], section(layer));
-  }
-  // Voice samples (writing samples) arrive with the Voice layer work in M2.
-  out = out.replace("{{voice_samples}}", "");
+  const samples = voiceSamples(input.answers, options);
+  const values: Record<string, string> = {
+    "{{name}}": redact(input.name || "this person", names),
+    "{{voice_samples}}":
+      samples.length > 0
+        ? [
+            "\n### Writing samples, in their exact words",
+            ...samples.map((a) => sampleBlock(a, names)),
+          ].join("\n\n")
+        : "",
+  };
+  for (const layer of SECTION_ORDER) values[PLACEHOLDER[layer]] = section(layer);
 
+  // One pass with a function replacer: the user's text is inserted verbatim,
+  // even if it contains "$&" or something that looks like a placeholder.
+  const out = PROMPTS.personaTemplate.replace(
+    /\{\{\w+\}\}/g,
+    (token) => values[token] ?? token,
+  );
   return out.trimEnd() + "\n";
 }
 
-/** How many claims an export would include, for the UI count. */
-export function countExportable(
-  claims: Claim[],
+export interface ExportCounts {
+  claims: number;
+  contradictions: number;
+  samples: number;
+  /** Confirmed claims this export leaves out, by reason. */
+  inferredLeftOut: number;
+  flaggedLeftOut: number;
+}
+
+/** What an export would include and leave out, for the UI. */
+export function countExport(
+  input: Pick<PersonaInput, "claims" | "contradictions" | "answers">,
   options: ExportOptions,
-): number {
-  return claims.filter((c) => includeClaim(c, options)).length;
+): ExportCounts {
+  return {
+    claims: input.claims.filter((c) => includeClaim(c, options)).length,
+    contradictions: contradictionLines(input, options, []).length,
+    samples: voiceSamples(input.answers, options).length,
+    inferredLeftOut: input.claims.filter(
+      (c) => c.status === "active" && !includeClaim(c, options),
+    ).length,
+    flaggedLeftOut: input.claims.filter((c) => c.status === "flagged").length,
+  };
 }
 
 // ---- Full profile folder (spec §8, §9) -------------------------------------
 
-export interface ProfileFolderInput {
-  name: string;
-  claims: Claim[];
-  answers: Answer[];
-  nameList: string[];
-  options?: ExportOptions;
-}
+export type ProfileFolderInput = PersonaInput;
 
 /** One Markdown file per layer, with evidence and confidence (spec §9). */
 function buildLayerMarkdown(
@@ -123,8 +204,12 @@ function buildLayerMarkdown(
     (c) => c.layer === layer && includeClaim(c, options),
   );
 
+  const conflicts =
+    layer === "contradictions" ? contradictionLines(input, options, names) : [];
+  const samples = layer === "voice" ? voiceSamples(input.answers, options) : [];
+
   const lines: string[] = [`# ${def.num} · ${def.name}`, ""];
-  if (claims.length === 0) {
+  if (claims.length + conflicts.length + samples.length === 0) {
     lines.push("_Not covered yet._", "");
     return lines.join("\n");
   }
@@ -140,6 +225,9 @@ function buildLayerMarkdown(
     }
     lines.push("");
   }
+  for (const l of conflicts) lines.push(`- ${l}`, "");
+  if (samples.length > 0) lines.push("## Writing samples", "");
+  for (const a of samples) lines.push(sampleBlock(a, names), "");
   return lines.join("\n");
 }
 
@@ -160,9 +248,7 @@ export function buildProfileFiles(
     );
   }
   files["selfprint/persona.md"] = buildPersonaMarkdown({
-    name: input.name,
-    claims: input.claims,
-    nameList: input.nameList,
+    ...input,
     options,
   });
   return files;

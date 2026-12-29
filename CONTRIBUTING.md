@@ -64,9 +64,9 @@ Folder map:
 | `src/app/screens` | Top-level pages (Map, Profile, Export, Settings) |
 | `src/app/<feature>` | Feature folders: `vault`, `config`, `model`, `firstrun`, `facts`, `interview`, `mirror`, `test`, `net`, `data` |
 | `src/app/components` | Shared, reusable UI (`ui.tsx`, `ConfidenceTag`, `AppHeader`) |
-| `src/engine` | `coverage`, `session`, `confidence`, `distiller`, `test`, `layers` |
+| `src/engine` | `coverage`, `session`, `confidence`, `distiller`, `distress`, `test`, `layers` |
 | `src/llm` | `provider` interface, adapters (`anthropic`, `openai`, `webllm`), `createProvider` |
-| `src/store` | `crypto`, `db`, `store`, `vault`, `backup` |
+| `src/store` | `crypto`, `db`, `store`, `memory` (demo), `vault`, `backup` |
 | `src/export` | persona / profile-folder / backup assembly |
 | `src/types` | the `§9` data model |
 | `prompts/` | the four public prompts |

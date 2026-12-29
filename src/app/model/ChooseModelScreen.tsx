@@ -8,6 +8,7 @@ import {
 } from "@/app/config/ConfigContext";
 import { setupToProvider } from "@/app/config/provider";
 import { DOTS } from "@/app/screens/shared";
+import { useVault } from "@/app/vault/VaultContext";
 import { useDownload } from "./DownloadContext";
 
 /** The three ways to run the model, as a single flat radio list (mockup #1). */
@@ -31,7 +32,8 @@ function choiceOf(setup: InterviewSetup | null): Choice {
  * passing connection test.
  */
 export function ChooseModelScreen() {
-  const { setup, saveSetup, enterDemo } = useConfig();
+  const { setup, saveSetup } = useConfig();
+  const { enterDemo } = useVault();
   const { start } = useDownload();
   const navigate = useNavigate();
 
@@ -151,6 +153,13 @@ export function ChooseModelScreen() {
           className="self-center inline-flex items-center min-h-[40px] text-sm text-muted hover:text-ink"
         >
           Or see a finished demo profile first →
+        </button>
+        <button
+          type="button"
+          onClick={() => navigate("/export?format=backup")}
+          className="self-center inline-flex items-center min-h-[40px] text-sm text-muted hover:text-ink"
+        >
+          Have a backup? Restore it →
         </button>
       </div>
     </main>

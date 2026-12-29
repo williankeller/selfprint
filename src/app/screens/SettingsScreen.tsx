@@ -5,7 +5,6 @@ import { ChooseHow } from "@/app/config/ChooseHow";
 import { useConfig } from "@/app/config/ConfigContext";
 import { DownloadBanner } from "@/app/model/DownloadBanner";
 import { useStore, useVault } from "@/app/vault/VaultContext";
-import { seedDemoPersonality } from "@/app/dev/seedDemo";
 import { NetworkPanel } from "@/app/net/NetworkPanel";
 import { DOTS } from "./shared";
 
@@ -43,6 +42,7 @@ export function SettingsScreen() {
     hasPassphrase,
     setPassphrase,
     removePassphrase,
+    demoMode,
   } = useVault();
 
   const store = useStore();
@@ -53,7 +53,6 @@ export function SettingsScreen() {
   const [confirmWipe, setConfirmWipe] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [resetting, setResetting] = useState(false);
-  const [seeding, setSeeding] = useState(false);
 
   function go(id: string) {
     setActive(id);
@@ -164,15 +163,16 @@ export function SettingsScreen() {
           >
             <Row
               title="Your data"
-              desc="Back up everything to one encrypted file, or erase it from this device."
+              desc="Back up everything to one encrypted file, restore one, or erase it all from this device."
             >
               <Link
-                to="/export"
+                to="/export?format=backup"
                 className="inline-flex items-center min-h-[40px] px-4 rounded-pill border border-sand-300 bg-ground text-ink no-underline text-sm font-medium hover:bg-sand-100"
               >
-                Back up
+                Back up or restore
               </Link>
-              {!confirmWipe ? (
+              {/* The demo is not the user's data; never wipe theirs from it. */}
+              {demoMode ? null : !confirmWipe ? (
                 <button
                   type="button"
                   onClick={() => setConfirmWipe(true)}
@@ -264,28 +264,6 @@ export function SettingsScreen() {
               </Link>
             </Row>
           </section>
-
-          {import.meta.env.DEV && (
-            <section className="scroll-mt-6 pt-8 border-t border-dashed border-sand-300 flex flex-col gap-4">
-              <Row
-                title="Developer"
-                desc="Dev builds only. Fills every layer with a demo personality so you can preview the finished shape. Your Facts are kept."
-              >
-                <button
-                  type="button"
-                  disabled={seeding}
-                  onClick={async () => {
-                    setSeeding(true);
-                    await seedDemoPersonality(store);
-                    navigate("/profile");
-                  }}
-                  className="inline-flex items-center min-h-[40px] px-4 rounded-pill bg-ink text-ground text-sm font-medium disabled:opacity-40"
-                >
-                  {seeding ? "Filling…" : "Seed demo personality"}
-                </button>
-              </Row>
-            </section>
-          )}
         </div>
       </div>
     </main>

@@ -35,6 +35,8 @@ interface RawConflict {
 export interface DistillerOutput {
   claims: RawClaim[];
   conflicts: RawConflict[];
+  /** The model read this answer as a distress moment; no claims are kept. */
+  distress?: boolean;
 }
 
 const MAX_CLAIMS = 3; // spec §4 rule 8
@@ -53,6 +55,7 @@ function parseAndValidate(text: string): DistillerOutput {
     throw new DistillerSchemaError("response was not a JSON object");
   }
   const o = obj as Record<string, unknown>;
+  if (o.distress === true) return { claims: [], conflicts: [], distress: true };
   if (!Array.isArray(o.claims)) {
     throw new DistillerSchemaError("`claims` must be an array");
   }
@@ -80,6 +83,7 @@ function sanitize(
   layer: LayerId,
   validAnswerIds: Set<string>,
 ): DistillerOutput {
+  if (output.distress) return output;
   const claims = output.claims
     .filter((c) => c && typeof c.text === "string" && c.text.trim().length > 0)
     .map((c) => {

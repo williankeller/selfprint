@@ -7,7 +7,7 @@ import { MATCH_SCORE_MIN_TESTS, matchScore } from "@/engine/test";
 import { SETTINGS_KEYS } from "@/store";
 import { useConfig } from "@/app/config/ConfigContext";
 import { useMapState, useTests } from "@/app/data/hooks";
-import { useStore } from "@/app/vault/VaultContext";
+import { useStore, useVault } from "@/app/vault/VaultContext";
 import { DownloadBanner } from "@/app/model/DownloadBanner";
 import { HOME_DOTS } from "./shared";
 
@@ -51,7 +51,8 @@ const FACTS_DESC =
 export function MapScreen() {
   const { claims, answers, draft, loading } = useMapState();
   const { tests } = useTests();
-  const { setup, demoMode } = useConfig();
+  const { setup } = useConfig();
+  const { demoMode } = useVault();
   const store = useStore();
   const [name, setName] = useState("");
 

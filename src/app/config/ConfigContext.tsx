@@ -7,7 +7,7 @@ import {
   useState,
 } from "react";
 import { SETTINGS_KEYS } from "@/store";
-import { clearDemo, seedDemo } from "@/app/dev/seedDemo";
+import { purgeLegacyDemo } from "@/app/dev/seedDemo";
 import { useStore } from "@/app/vault/VaultContext";
 
 /**
@@ -40,10 +40,6 @@ interface ConfigValue {
   /** Names to redact from exports (spec §8, §12). */
   nameList: string[];
   saveNameList(names: string[]): Promise<void>;
-  /** True while browsing the pre-seeded demo persona. */
-  demoMode: boolean;
-  enterDemo(): Promise<void>;
-  exitDemo(): Promise<void>;
 }
 
 const ConfigCtx = createContext<ConfigValue | null>(null);
@@ -53,7 +49,6 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [setup, setSetup] = useState<InterviewSetup | null>(null);
   const [nameList, setNameList] = useState<string[]>([]);
-  const [demoMode, setDemoMode] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -61,7 +56,8 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
       store.settings.get<InterviewSetup>(SETTINGS_KEYS.providerConfig),
       store.settings.get<string[]>(SETTINGS_KEYS.nameList),
       store.settings.get<boolean>(SETTINGS_KEYS.demoMode),
-    ]).then(([s, n, d]) => {
+    ]).then(async ([s, n, legacyDemo]) => {
+      if (legacyDemo) await purgeLegacyDemo(store);
       if (cancelled) return;
       // Legacy vaults may have a removed mode saved ("guided", "copy-paste");
       // treat those as unset so the user picks a current (live-model) mode.
@@ -69,25 +65,11 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
       const valid = s && !removed.includes(s.mode as string) ? s : null;
       setSetup(valid);
       setNameList(n ?? []);
-      setDemoMode(!!d);
       setLoading(false);
     });
     return () => {
       cancelled = true;
     };
-  }, [store]);
-
-  const enterDemo = useCallback(async () => {
-    await seedDemo(store);
-    setDemoMode(true);
-  }, [store]);
-
-  const exitDemo = useCallback(async () => {
-    await clearDemo(store);
-    // A full reload re-reads the cleared vault so every screen starts fresh,
-    // landing on the model picker where a real run begins. BASE_URL is the app's
-    // mount path (now "/"), so this works wherever the app is served.
-    window.location.href = `${import.meta.env.BASE_URL}model`;
   }, [store]);
 
   const saveSetup = useCallback(
@@ -114,9 +96,6 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
         saveSetup,
         nameList,
         saveNameList,
-        demoMode,
-        enterDemo,
-        exitDemo,
       }}
     >
       {children}

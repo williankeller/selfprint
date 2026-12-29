@@ -1,17 +1,29 @@
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import JSZip from "jszip";
 import {
   buildPersonaMarkdown,
   buildProfileFiles,
-  countExportable,
+  countExport,
+  DEFAULT_EXPORT_OPTIONS,
   type ExportOptions,
 } from "@/export";
-import { exportBackup, SETTINGS_KEYS } from "@/store";
+import {
+  BackupError,
+  exportBackup,
+  restoreBackup,
+  SETTINGS_KEYS,
+} from "@/store";
 import { useConfig } from "@/app/config/ConfigContext";
 import { useProfile } from "@/app/data/hooks";
+import { useVault } from "@/app/vault/VaultContext";
 import { DOTS } from "./shared";
 
 type Format = "persona" | "folder" | "backup";
+
+function plural(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? "" : "s"}`;
+}
 
 function download(filename: string, data: BlobPart, mime: string) {
   const url = URL.createObjectURL(new Blob([data], { type: mime }));
@@ -28,14 +40,15 @@ function download(filename: string, data: BlobPart, mime: string) {
  * standalone /export route (reached from Settings "Back up").
  */
 export function ExportPanel() {
-  const { store, claims, answers } = useProfile();
+  const { store, claims, answers, contradictions } = useProfile();
   const { nameList } = useConfig();
-  const [format, setFormat] = useState<Format>("persona");
+  const { demoMode } = useVault();
+  const [searchParams] = useSearchParams();
+  const [format, setFormat] = useState<Format>(
+    searchParams.get("format") === "backup" ? "backup" : "persona",
+  );
   const [name, setName] = useState("");
-  const [options, setOptions] = useState<ExportOptions>({
-    redactNames: true,
-    includeInferred: false,
-  });
+  const [options, setOptions] = useState<ExportOptions>(DEFAULT_EXPORT_OPTIONS);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -47,15 +60,17 @@ export function ExportPanel() {
       });
   }, [store]);
 
-  const personaMd = useMemo(
-    () => buildPersonaMarkdown({ name, claims, nameList, options }),
-    [name, claims, nameList, options],
+  const input = useMemo(
+    () => ({ name, claims, contradictions, answers, nameList, options }),
+    [name, claims, contradictions, answers, nameList, options],
   );
-  const folderFiles = useMemo(
-    () => buildProfileFiles({ name, claims, answers, nameList, options }),
-    [name, claims, answers, nameList, options],
-  );
-  const count = countExportable(claims, options);
+  const personaMd = useMemo(() => buildPersonaMarkdown(input), [input]);
+  const folderFiles = useMemo(() => buildProfileFiles(input), [input]);
+  const count = countExport(input, options);
+  const leftOut = [
+    count.inferredLeftOut > 0 && `${count.inferredLeftOut} inferred`,
+    count.flaggedLeftOut > 0 && `${count.flaggedLeftOut} flagged by a Test rating`,
+  ].filter(Boolean);
   const folderPreview = Object.entries(folderFiles)
     .map(([path, content]) => `=== ${path} ===\n${content}`)
     .join("\n\n");
@@ -119,11 +134,21 @@ export function ExportPanel() {
                   onChange={(v) =>
                     setOptions((o) => ({ ...o, includeInferred: v }))
                   }
-                  label="Include claims the model only inferred"
+                  label="Include confirmed claims the model inferred"
+                />
+                <Switch
+                  checked={options.includeSamples}
+                  onChange={(v) =>
+                    setOptions((o) => ({ ...o, includeSamples: v }))
+                  }
+                  label="Include my writing samples, word for word"
                 />
               </div>
-              <p className="m-0 text-xs text-muted">
-                {count} confirmed claim{count === 1 ? "" : "s"} included.
+              <p className="m-0 text-xs text-muted leading-[1.5]">
+                Included: {plural(count.claims, "confirmed claim")},{" "}
+                {plural(count.contradictions, "contradiction")},{" "}
+                {plural(count.samples, "writing sample")}.
+                {leftOut.length > 0 && ` Left out: ${leftOut.join(", ")}.`}
               </p>
             </>
           )}
@@ -131,7 +156,21 @@ export function ExportPanel() {
 
         <section className="flex-[2_1_440px] min-w-[300px]">
           {format === "backup" ? (
-            <BackupPanel onExport={(pass) => exportBackup(store, pass)} />
+            demoMode ? (
+              <p className="m-0 p-6 bg-sand-50 border border-sand-300 rounded-panel max-w-[560px] text-sm text-muted leading-[1.5]">
+                Backups are for your own data. Leave the demo to back up or
+                restore.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-5">
+                <BackupPanel onExport={(pass) => exportBackup(store, pass)} />
+                <RestorePanel
+                  onRestore={(contents, pass) =>
+                    restoreBackup(store, contents, pass)
+                  }
+                />
+              </div>
+            )
           ) : (
             <div className="rounded-panel border border-sand-300 overflow-hidden">
               <div className="flex items-center justify-between gap-3 px-5 py-3 bg-sand-100 border-b border-sand-300">
@@ -158,7 +197,7 @@ export function ExportPanel() {
                         ? download("persona.md", personaMd, "text/markdown")
                         : void downloadZip()
                     }
-                    disabled={count === 0}
+                    disabled={count.claims + count.samples === 0}
                     className="inline-flex items-center min-h-[40px] px-4 rounded-pill bg-ink text-ground text-sm font-medium disabled:opacity-40"
                   >
                     {format === "persona" ? "Download .md" : "Download .zip"}
@@ -262,6 +301,119 @@ function Switch({
   );
 }
 
+const BACKUP_INPUT =
+  "w-full border border-sand-300 rounded-[10px] px-3.5 py-2.5 bg-ground text-ink text-base";
+
+function BackupField({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <label className="flex flex-col gap-1.5">
+      <span className="label-mono">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+/** Restore from a backup file: replaces this device's data, after a confirm. */
+function RestorePanel({
+  onRestore,
+}: {
+  onRestore: (contents: string, passphrase: string) => Promise<void>;
+}) {
+  const [file, setFile] = useState<File | null>(null);
+  const [pass, setPass] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function go() {
+    if (!file) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await onRestore(await file.text(), pass);
+      // Reload so every screen and provider reads the restored data.
+      window.location.assign(import.meta.env.BASE_URL);
+    } catch (err) {
+      setError(
+        err instanceof BackupError
+          ? err.message
+          : "The restore failed. Nothing on this device was changed.",
+      );
+      setConfirming(false);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-4 p-6 bg-sand-50 border border-sand-300 rounded-panel max-w-[560px]">
+      <span className="label-mono">Restore a backup</span>
+      <p className="m-0 text-sm text-muted max-w-[56ch] leading-[1.5]">
+        Opens a <span className="font-mono">.selfprint</span> file and puts
+        everything back. It <strong>replaces</strong> what is on this device now,
+        so back that up first if you want to keep it.
+      </p>
+      <BackupField label="Backup file">
+        <input
+          type="file"
+          accept=".selfprint"
+          onChange={(e) => {
+            setFile(e.target.files?.[0] ?? null);
+            setConfirming(false);
+            setError(null);
+          }}
+          className="text-sm"
+        />
+      </BackupField>
+      <BackupField label="Its passphrase">
+        <input
+          type="password"
+          autoComplete="off"
+          value={pass}
+          onChange={(e) => setPass(e.target.value)}
+          className={BACKUP_INPUT}
+          placeholder="The one you chose when you made it"
+        />
+      </BackupField>
+      {error && (
+        <span role="alert" className="text-sm text-accent">
+          {error}
+        </span>
+      )}
+      <div className="flex flex-wrap gap-3">
+        <button
+          type="button"
+          onClick={() => (confirming ? void go() : setConfirming(true))}
+          disabled={!file || pass.length === 0 || busy}
+          className={`inline-flex items-center min-h-[44px] px-5 rounded-pill text-ground text-sm font-medium disabled:opacity-40 ${
+            confirming ? "bg-accent" : "bg-ink"
+          }`}
+        >
+          {busy
+            ? "Restoring…"
+            : confirming
+              ? "Yes, replace everything here"
+              : "Restore backup"}
+        </button>
+        {confirming && !busy && (
+          <button
+            type="button"
+            onClick={() => setConfirming(false)}
+            className="inline-flex items-center min-h-[44px] px-4 rounded-pill text-sm text-muted hover:text-ink"
+          >
+            Cancel
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function BackupPanel({
   onExport,
 }: {
@@ -292,17 +444,16 @@ function BackupPanel({
         with the passphrase you enter here. Without that passphrase the file
         cannot be opened, by anyone.
       </p>
-      <label className="flex flex-col gap-1.5">
-        <span className="label-mono">Backup passphrase</span>
+      <BackupField label="Backup passphrase">
         <input
           type="password"
           autoComplete="off"
           value={pass}
           onChange={(e) => setPass(e.target.value)}
-          className="w-full border border-sand-300 rounded-[10px] px-3.5 py-2.5 bg-ground text-ink text-base"
+          className={BACKUP_INPUT}
           placeholder="Used to lock this file"
         />
-      </label>
+      </BackupField>
       <button
         type="button"
         onClick={go}

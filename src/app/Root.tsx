@@ -10,7 +10,7 @@ import { FirstRunGate } from "./firstrun/FirstRunGate";
  * passphrase-protect, and which is locked, shows the unlock screen.
  */
 export function Root() {
-  const { status } = useVault();
+  const { status, demoMode } = useVault();
 
   switch (status) {
     case "loading":
@@ -26,7 +26,9 @@ export function Root() {
     case "unlocked":
       return (
         <FirstRunGate>
-          <App />
+          {/* Remount on entering/leaving the demo, so no screen carries state
+              (or a pending autosave) from one store into the other. */}
+          <App key={demoMode ? "demo" : "own"} />
         </FirstRunGate>
       );
   }

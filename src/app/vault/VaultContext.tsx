@@ -23,12 +23,18 @@ import {
   unlockVault,
   wipeVault,
 } from "@/store";
+import { createDemoStore } from "@/app/dev/seedDemo";
 
 export type VaultStatus = "loading" | "locked" | "unlocked";
 
 interface VaultValue {
   status: VaultStatus;
   store: SelfprintStore | null;
+  /** True while the in-memory demo persona stands in for the user's vault. */
+  demoMode: boolean;
+  enterDemo(): Promise<void>;
+  /** Drop the demo; the user's own data is exactly as they left it. */
+  exitDemo(): void;
   /** Whether the user has opted in to passphrase protection. */
   hasPassphrase: boolean;
   /** Passphrase mode only: require the passphrase on every load. */
@@ -52,6 +58,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<VaultStatus>("loading");
   const [hasPassphrase, setHasPassphrase] = useState(false);
   const [autoLock, setAutoLockState] = useState(false);
+  const [demoStore, setDemoStore] = useState<SelfprintStore | null>(null);
   const storeRef = useRef<SelfprintStore | null>(null);
   const dekRef = useRef<CryptoKey | null>(null);
   const started = useRef(false);
@@ -116,8 +123,15 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     setAutoLockState(false);
   }, []);
 
+  const enterDemo = useCallback(async () => {
+    if (storeRef.current) setDemoStore(await createDemoStore(storeRef.current));
+  }, []);
+
+  const exitDemo = useCallback(() => setDemoStore(null), []);
+
   const lock = useCallback(async () => {
     await forgetKey();
+    setDemoStore(null);
     storeRef.current = null;
     dekRef.current = null;
     setStatus("locked");
@@ -143,7 +157,10 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     <VaultCtx.Provider
       value={{
         status,
-        store: storeRef.current,
+        store: demoStore ?? storeRef.current,
+        demoMode: demoStore !== null,
+        enterDemo,
+        exitDemo,
         hasPassphrase,
         autoLock,
         setAutoLock,

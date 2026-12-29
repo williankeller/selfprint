@@ -32,6 +32,22 @@ The project is pre-1.0; everything below has been built but not yet tagged.
 - **Project infrastructure.** MIT license, contributor and security docs, and
   Playwright end-to-end walkthrough scripts.
 
+### Fixed
+
+- **The demo no longer touches your data.** It runs in memory only; before, it
+  overwrote a real profile, and leaving it deleted every answer. Demo records an
+  earlier version left in the vault are cleaned up on load.
+- **Distress pauses the interview.** Clear statements are caught on the device
+  before anything is sent to a model, and the distiller can flag indirect ones.
+  The answer becomes private, no claims are drawn from it, and it can be erased.
+- **Exports are complete.** Contradictions and voice writing samples are now
+  included, and confirmed inferred claims are on by default. The export screen
+  says what is left out. Claims keep the order they were made, and names that
+  start or end with an accented letter are redacted.
+- **Backups can be restored**, from Settings or the model screen. A wrong
+  passphrase or damaged file changes nothing.
+- Saving Facts no longer deletes facts added by hand on the Profile.
+
 ### Changed
 
 - **Moved to a personal repo.** The project now lives at

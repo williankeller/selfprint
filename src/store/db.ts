@@ -84,6 +84,28 @@ export async function idbDelete(store: string, key: string): Promise<void> {
   await wrap(tx(db, store, "readwrite").delete(key));
 }
 
+/**
+ * Replace the full contents of several stores in ONE transaction: either every
+ * record lands or nothing changes. Used by backup restore, where a half-applied
+ * write would destroy the data it is meant to protect.
+ */
+export async function idbReplaceStores(
+  contents: Record<string, [key: string, value: unknown][]>,
+): Promise<void> {
+  const db = await openDB();
+  await new Promise<void>((resolve, reject) => {
+    const t = db.transaction(Object.keys(contents), "readwrite");
+    t.oncomplete = () => resolve();
+    t.onerror = () => reject(t.error);
+    t.onabort = () => reject(t.error);
+    for (const [name, entries] of Object.entries(contents)) {
+      const store = t.objectStore(name);
+      store.clear();
+      for (const [key, value] of entries) store.put(value, key);
+    }
+  });
+}
+
 /** Delete the entire database (full wipe - spec §12). */
 export async function deleteDatabase(): Promise<void> {
   if (dbPromise) {

@@ -75,9 +75,18 @@ export async function loadFacts(store: SelfprintStore): Promise<FactsData> {
   return data;
 }
 
+/** Whether a facts-layer claim came from the form ("Height: 178 cm"). */
+function isFormClaim(c: Claim): boolean {
+  return (
+    c.layer === "facts" &&
+    FACT_FIELDS.some((f) => c.text.startsWith(`${f.label}: `))
+  );
+}
+
 /**
- * Persist the form and regenerate the facts-layer claims (the form is the
- * editor; claims are the queryable representation used by Map/Profile/Export).
+ * Persist the form and regenerate the claims it owns (the form is the editor;
+ * claims are the queryable representation used by Map/Profile/Export). Facts
+ * the user added by hand on the Profile are not the form's, so they stay.
  */
 export async function saveFacts(
   store: SelfprintStore,
@@ -86,7 +95,7 @@ export async function saveFacts(
   await store.settings.set(SETTINGS_KEYS.facts, data);
   const existing = await store.claims.all();
   for (const c of existing) {
-    if (c.layer === "facts") await store.claims.delete(c.id);
+    if (isFormClaim(c)) await store.claims.delete(c.id);
   }
   for (const claim of factsToClaims(data)) await store.claims.put(claim);
 }
